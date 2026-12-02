@@ -11,8 +11,6 @@ ENV DEBIAN_FRONTEND=noninteractive \
     ACCIO_CHANNELS_URL=https://www.accio.com/work/app/channels \
     CDP_URL=http://127.0.0.1:9222 \
     CHECK_INTERVAL_SEC=30 \
-    AUTO_REFRESH_MINUTES=30 \
-    SETTINGS_FILE=/data/settings.json \
     CHROME_PROFILE_DIR=/data/chrome-profile \
     BROWSER_RESTART_CMD="supervisorctl -c /etc/supervisor/supervisord.conf restart accio-browser"
 

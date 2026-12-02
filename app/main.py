@@ -52,10 +52,6 @@ ACCIO_APP_URL = os.environ.get("ACCIO_APP_URL", "https://www.accio.com/work/app"
 ACCIO_CHANNELS_URL = os.environ.get("ACCIO_CHANNELS_URL", "https://www.accio.com/work/app/channels")
 CDP_URL = os.environ.get("CDP_URL", "http://127.0.0.1:9222")
 CHECK_INTERVAL_SEC = int(os.environ.get("CHECK_INTERVAL_SEC", "30"))
-AUTO_REFRESH_MINUTES = int(os.environ.get("AUTO_REFRESH_MINUTES", "30"))
-SETTINGS_FILE = os.environ.get("SETTINGS_FILE") or str(
-    Path(os.environ.get("CHROME_PROFILE_DIR", "/opt/acciowork-keeper/chrome-profile")).parent / "settings.json"
-)
 BROWSER_RESTART_CMD = os.environ.get(
     "BROWSER_RESTART_CMD",
     "sudo /usr/bin/systemctl restart accio-browser.service",
@@ -70,8 +66,6 @@ controller = AccioBrowserController(
     app_url=ACCIO_APP_URL,
     channels_url=ACCIO_CHANNELS_URL,
     restart_cmd=BROWSER_RESTART_CMD,
-    auto_refresh_minutes=AUTO_REFRESH_MINUTES,
-    settings_file=SETTINGS_FILE,
 )
 
 # Simple in-memory rate limit for panel password attempts: max 10 failures / 5 min per IP
@@ -139,11 +133,6 @@ class AccioLoginReq(BaseModel):
 
 class NavigateReq(BaseModel):
     target: Literal["home", "channels"]
-
-
-class AutoRefreshReq(BaseModel):
-    enabled: bool
-    interval_minutes: int = 30
 
 
 @app.get("/")
@@ -230,14 +219,6 @@ async def accio_navigate(body: NavigateReq) -> dict:
 @app.post("/api/accio/reload", dependencies=[Depends(require_panel_auth)])
 async def accio_reload() -> dict:
     return await controller.reload()
-
-
-@app.post("/api/accio/auto-refresh", dependencies=[Depends(require_panel_auth)])
-async def accio_auto_refresh(body: AutoRefreshReq) -> dict:
-    try:
-        return await controller.set_auto_refresh(body.enabled, body.interval_minutes)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
 
 
 @app.post("/api/accio/logout", dependencies=[Depends(require_panel_auth)])

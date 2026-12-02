@@ -1,5 +1,4 @@
 import asyncio
-import json
 import logging
 import os
 import re
@@ -7,7 +6,6 @@ import shlex
 import subprocess
 import time
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Optional
 
 from playwright.async_api import Browser, BrowserContext, Frame, Page, Playwright, async_playwright
@@ -118,14 +116,11 @@ class AccioBrowserController:
         app_url: str,
         channels_url: str,
         restart_cmd: str = "sudo /usr/bin/systemctl restart accio-browser.service",
-        auto_refresh_minutes: int = 30,
-        settings_file: Optional[str] = None,
     ) -> None:
         self.cdp_url = cdp_url
         self.app_url = app_url
         self.channels_url = channels_url
         self.restart_cmd = restart_cmd
-        self.settings_file = settings_file
 
         self._lock = asyncio.Lock()
         self._pw: Optional[Playwright] = None
@@ -141,37 +136,6 @@ class AccioBrowserController:
         self._last_ws_activity: Optional[float] = None
         self._last_error: str = ""
         self._force_verification: bool = False
-
-        if auto_refresh_minutes <= 0:
-            self._auto_refresh_minutes = 0
-        else:
-            self._auto_refresh_minutes = max(5, min(1440, int(auto_refresh_minutes)))
-        self._last_refresh_ts: float = time.time()
-        self._last_refresh_at: Optional[str] = None
-        self._refresh_count: int = 0
-        self._load_settings()
-
-    def _load_settings(self) -> None:
-        if not self.settings_file or not os.path.exists(self.settings_file):
-            return
-        try:
-            with open(self.settings_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            val = data.get("auto_refresh_minutes")
-            if isinstance(val, int) and (val == 0 or 5 <= val <= 1440):
-                self._auto_refresh_minutes = val
-        except Exception as e:
-            logger.warning("Failed to load settings file %s: %s", self.settings_file, e)
-
-    def _save_settings(self) -> None:
-        if not self.settings_file:
-            return
-        path = Path(self.settings_file)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"auto_refresh_minutes": self._auto_refresh_minutes}, f)
-        os.replace(tmp, path)
 
     async def shutdown(self) -> None:
         """Close Playwright client handles cleanly without terminating Chromium."""
@@ -344,7 +308,7 @@ class AccioBrowserController:
         if has_captcha:
             self._status = "needs_verification"
             self._online_since = None
-            self._message = "检测到人机滑块或安全验证，已暂停自动刷新，请展开下方「实时远程画面」手动完成验证"
+            self._message = "检测到人机滑块或安全验证，请展开下方「实时远程画面」手动完成验证"
         elif self._force_verification:
             if authed and not login_overlay_visible and "accio.com/work/app" in current_url:
                 self._force_verification = False
@@ -378,10 +342,6 @@ class AccioBrowserController:
     def _build_payload(self, current_url: str, page_title: str, mem_mb: float) -> dict[str, Any]:
         uptime = int(time.time() - self._online_since) if self._online_since else 0
         ws_age = int(time.time() - self._last_ws_activity) if self._last_ws_activity else None
-        next_refresh_sec = None
-        if self._auto_refresh_minutes >= 5 and self._status == "online":
-            elapsed = time.time() - self._last_refresh_ts
-            next_refresh_sec = max(0, int(self._auto_refresh_minutes * 60 - elapsed))
         return {
             "status": self._status,
             "message": self._message,
@@ -398,11 +358,6 @@ class AccioBrowserController:
             "vps_status": self._last_vps_status,
             "last_ws_activity_sec_ago": ws_age,
             "browser_mem_mb": mem_mb,
-            "auto_refresh_enabled": self._auto_refresh_minutes >= 5,
-            "auto_refresh_minutes": self._auto_refresh_minutes,
-            "last_refresh_at": self._last_refresh_at,
-            "next_refresh_in_seconds": next_refresh_sec,
-            "refresh_count": self._refresh_count,
         }
 
     async def get_status(self) -> dict[str, Any]:
@@ -637,23 +592,6 @@ class AccioBrowserController:
             _, page = await self._ensure_connected()
             await page.reload(wait_until="domcontentloaded", timeout=30000)
             await asyncio.sleep(2)
-            self._last_refresh_ts = time.time()
-            self._last_refresh_at = _now_iso()
-            return await self._refresh_status_unlocked()
-
-    async def set_auto_refresh(self, enabled: bool, interval_minutes: int) -> dict[str, Any]:
-        if not enabled:
-            new_minutes = 0
-        else:
-            if interval_minutes < 5 or interval_minutes > 1440:
-                raise ValueError("自动刷新间隔必须在 5 到 1440 分钟之间")
-            new_minutes = int(interval_minutes)
-
-        async with self._lock:
-            self._auto_refresh_minutes = new_minutes
-            if new_minutes >= 5:
-                self._last_refresh_ts = time.time()
-            self._save_settings()
             return await self._refresh_status_unlocked()
 
     async def logout_accio(self) -> dict[str, Any]:
@@ -707,10 +645,8 @@ class AccioBrowserController:
             return await self._refresh_status_unlocked()
 
     async def keepalive_tick(self) -> None:
-        """Periodic check to recover crashed/blank tabs, keep session fresh, and run scheduled reload."""
+        """Periodic check to recover crashed/blank tabs and keep session fresh."""
         async with self._lock:
-            ctx = None
-            page = None
             try:
                 ctx, page = await self._ensure_connected()
                 url = page.url or ""
@@ -725,29 +661,4 @@ class AccioBrowserController:
                         pass
             except Exception as e:
                 logger.warning("Keepalive tick failed: %s", e)
-
             await self._refresh_status_unlocked()
-
-            # Scheduled browser reload ONLY while online and free of CAPTCHA/verification
-            if (
-                ctx is not None
-                and page is not None
-                and self._auto_refresh_minutes >= 5
-                and self._status == "online"
-                and (time.time() - self._last_refresh_ts) >= self._auto_refresh_minutes * 60
-            ):
-                has_cap, _, _ = await self._detect_verification_or_expired(ctx, page)
-                if has_cap:
-                    logger.warning("Verification challenge detected before scheduled reload; pausing auto-refresh.")
-                    await self._refresh_status_unlocked()
-                    return
-                try:
-                    logger.info("Scheduled auto-refresh triggered (interval=%d min)", self._auto_refresh_minutes)
-                    await page.reload(wait_until="domcontentloaded", timeout=30000)
-                    await asyncio.sleep(2)
-                    self._last_refresh_ts = time.time()
-                    self._last_refresh_at = _now_iso()
-                    self._refresh_count += 1
-                    await self._refresh_status_unlocked()
-                except Exception as e:
-                    logger.warning("Scheduled auto-refresh failed: %s", e)
