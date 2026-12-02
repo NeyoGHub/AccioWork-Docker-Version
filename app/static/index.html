@@ -137,6 +137,51 @@
       gap: 10px;
       margin-top: 12px;
     }
+    .refresh-bar {
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px solid var(--card-border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .refresh-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .refresh-controls label {
+      margin: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .refresh-controls input[type="number"] {
+      width: 78px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--card-border);
+      background: var(--input-bg);
+      color: var(--text);
+      font-size: 13px;
+    }
+    .chip-btn {
+      padding: 5px 9px;
+      font-size: 12px;
+      background: #0f172a;
+      border: 1px solid var(--card-border);
+      color: var(--muted);
+    }
+    .chip-btn:hover { color: var(--text); border-color: var(--primary); opacity: 1; }
     .alert {
       padding: 11px 14px;
       border-radius: 8px;
@@ -251,6 +296,24 @@
           <button class="btn-sm btn-warn" onclick="postAction('/api/accio/restart-browser', '重启后台浏览器')">重启后台浏览器</button>
           <button class="btn-sm btn-danger" onclick="logoutAccio()">退出 Accio 账号</button>
         </div>
+
+        <div class="refresh-bar">
+          <div class="refresh-controls">
+            <label for="autoRefreshEnabled">
+              <input id="autoRefreshEnabled" type="checkbox" checked />
+              定时刷新浏览器
+            </label>
+            <span class="muted">每</span>
+            <input id="autoRefreshMinutes" type="number" min="5" max="1440" value="30" />
+            <span class="muted">分钟</span>
+            <button type="button" class="chip-btn" onclick="setPresetMinutes(15)">15分</button>
+            <button type="button" class="chip-btn" onclick="setPresetMinutes(30)">30分</button>
+            <button type="button" class="chip-btn" onclick="setPresetMinutes(60)">60分</button>
+            <button type="button" class="chip-btn" onclick="setPresetMinutes(120)">120分</button>
+            <button id="saveAutoRefreshBtn" type="button" class="btn-sm btn-primary" onclick="saveAutoRefresh()">保存设置</button>
+          </div>
+          <div id="autoRefreshInfo" class="muted">仅在「在线」状态自动刷新，触发滑块验证会自动暂停</div>
+        </div>
       </div>
 
       <!-- Accio Login Card -->
@@ -314,6 +377,7 @@
     let vncOpen = false;
     let loginExpanded = true;
     let loginManuallyToggled = false;
+    let autoRefreshSynced = false;
 
     const STATUS_MAP = {
       online: { text: "🟢 在线运行中", cls: "badge-online" },
@@ -441,6 +505,61 @@
         if (!vncOpen) setVncOpen(true);
       } else {
         vncNotice.classList.add("hidden");
+      }
+
+      if (!autoRefreshSynced && d.auto_refresh_enabled !== undefined) {
+        document.getElementById("autoRefreshEnabled").checked = !!d.auto_refresh_enabled;
+        if (d.auto_refresh_minutes >= 5) {
+          document.getElementById("autoRefreshMinutes").value = d.auto_refresh_minutes;
+        }
+        autoRefreshSynced = true;
+      }
+
+      const infoEl = document.getElementById("autoRefreshInfo");
+      if (!d.auto_refresh_enabled) {
+        infoEl.textContent = `定时刷新已关闭${d.last_refresh_at ? ` · 上次刷新 ${d.last_refresh_at}` : ""}`;
+      } else {
+        const parts = [`每 ${d.auto_refresh_minutes} 分钟`];
+        if (d.status === "online" && d.next_refresh_in_seconds !== null && d.next_refresh_in_seconds !== undefined) {
+          parts.push(`下次刷新约 ${fmtUptime(d.next_refresh_in_seconds)}后`);
+        } else if (d.status === "needs_verification") {
+          parts.push("触发人机验证，已自动暂停");
+        } else {
+          parts.push("当前未在线，等待登录后生效");
+        }
+        if (d.last_refresh_at) parts.push(`上次 ${d.last_refresh_at}`);
+        if (d.refresh_count) parts.push(`累计 ${d.refresh_count} 次`);
+        infoEl.textContent = parts.join(" · ");
+      }
+    }
+
+    function setPresetMinutes(m) {
+      document.getElementById("autoRefreshEnabled").checked = true;
+      document.getElementById("autoRefreshMinutes").value = m;
+    }
+
+    async function saveAutoRefresh() {
+      const enabled = document.getElementById("autoRefreshEnabled").checked;
+      const intervalMinutes = parseInt(document.getElementById("autoRefreshMinutes").value, 10) || 30;
+      const btn = document.getElementById("saveAutoRefreshBtn");
+      btn.disabled = true;
+      try {
+        const res = await api("/api/accio/auto-refresh", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled, interval_minutes: intervalMinutes }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          alert(data.detail || "保存定时刷新设置失败");
+          return;
+        }
+        autoRefreshSynced = false;
+        renderStatus(data);
+      } catch (e) {
+        alert(`保存失败: ${e.message}`);
+      } finally {
+        btn.disabled = false;
       }
     }
 
