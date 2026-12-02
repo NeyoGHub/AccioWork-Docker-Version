@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Accio Work 后台挂机控制台</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --primary: #10b981;
+      --primary-hover: #059669;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --info: #3b82f6;
+      --input-bg: #0f172a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 20px 16px 48px;
+    }
+    .hidden { display: none !important; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      padding: 20px;
+      margin-bottom: 18px;
+    }
+    .unlock-wrap {
+      max-width: 420px;
+      margin: 12vh auto 0;
+    }
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .header h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .badge-online { background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); }
+    .badge-logging_in { background: rgba(59, 130, 246, 0.16); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.35); }
+    .badge-needs_verification { background: rgba(245, 158, 11, 0.18); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); }
+    .badge-offline { background: rgba(239, 68, 68, 0.16); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35); }
+    .badge-browser_down { background: rgba(239, 68, 68, 0.25); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.5); }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      margin-top: 14px;
+    }
+    .metric {
+      background: rgba(15, 23, 42, 0.6);
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .metric-label { font-size: 12px; color: var(--muted); }
+    .metric-val { font-size: 15px; font-weight: 600; margin-top: 4px; word-break: break-all; }
+
+    label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+    input[type="text"], input[type="email"], input[type="password"] {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--card-border);
+      background: var(--input-bg);
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+    }
+    input:focus { border-color: var(--primary); }
+
+    .form-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr auto;
+      gap: 12px;
+      align-items: end;
+    }
+    @media (max-width: 720px) {
+      .form-row { grid-template-columns: 1fr; }
+    }
+
+    button {
+      border: 0;
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s, background 0.15s;
+      color: #fff;
+      background: #334155;
+    }
+    button:hover { opacity: 0.9; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); color: #06281e; }
+    .btn-primary:hover { background: var(--primary-hover); opacity: 1; }
+    .btn-warn { background: #b45309; }
+    .btn-danger { background: #b91c1c; }
+    .btn-sm { padding: 7px 12px; font-size: 13px; }
+
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .alert {
+      padding: 11px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      margin-bottom: 14px;
+    }
+    .alert-warn { background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.4); color: #fcd34d; }
+    .alert-err { background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: #fca5a5; }
+    .alert-info { background: rgba(59, 130, 246, 0.14); border: 1px solid rgba(59, 130, 246, 0.35); color: #93c5fd; }
+
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .section-head h2 { margin: 0; font-size: 16px; }
+    .muted { color: var(--muted); font-size: 13px; }
+
+    .screenshot-box {
+      width: 100%;
+      background: #020617;
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      overflow: hidden;
+      min-height: 200px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .screenshot-box img {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    .vnc-frame {
+      width: 100%;
+      height: 620px;
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      background: #000;
+    }
+    @media (max-width: 720px) {
+      .vnc-frame { height: 420px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Panel Unlock View -->
+    <div id="unlockView" class="card unlock-wrap hidden">
+      <h2 style="margin-top:0">Accio Work 挂机控制台</h2>
+      <p class="muted">请输入控制台访问密码以查看在线状态与控制后台浏览器。</p>
+      <div id="unlockErr" class="alert alert-err hidden"></div>
+      <form id="unlockForm">
+        <div style="margin-bottom:14px">
+          <label for="panelPwd">控制台密码</label>
+          <input id="panelPwd" type="password" placeholder="请输入控制台访问密码" required autocomplete="current-password" />
+        </div>
+        <button type="submit" class="btn-primary" style="width:100%">解锁进入控制台</button>
+      </form>
+    </div>
+
+    <!-- Main Dashboard View -->
+    <div id="dashboardView" class="hidden">
+      <div class="header">
+        <h1>
+          <span>Accio Work 后台挂机控制台</span>
+          <span id="statusBadge" class="badge badge-offline">检测中...</span>
+        </h1>
+        <button id="panelLogoutBtn" class="btn-sm">锁定/退出控制台</button>
+      </div>
+
+      <!-- Status Summary Card -->
+      <div class="card">
+        <div class="section-head">
+          <h2>运行状态</h2>
+          <span id="statusMessage" class="muted">正在获取后台状态...</span>
+        </div>
+        <div class="grid">
+          <div class="metric">
+            <div class="metric-label">登录账号</div>
+            <div class="metric-val" id="mAccount">-</div>
+          </div>
+          <div class="metric">
+            <div class="metric-label">连续在线时长</div>
+            <div class="metric-val" id="mUptime">-</div>
+          </div>
+          <div class="metric">
+            <div class="metric-label">最近心跳检查</div>
+            <div class="metric-val" id="mLastCheck">-</div>
+          </div>
+          <div class="metric">
+            <div class="metric-label">浏览器内存占用</div>
+            <div class="metric-val" id="mMem">-</div>
+          </div>
+          <div class="metric">
+            <div class="metric-label">当前停留页面</div>
+            <div class="metric-val" id="mUrl">-</div>
+          </div>
+          <div class="metric">
+            <div class="metric-label">WebSocket 活跃</div>
+            <div class="metric-val" id="mWs">-</div>
+          </div>
+        </div>
+        <div class="btn-group">
+          <button class="btn-sm" onclick="navTo('home')">工作台首页</button>
+          <button class="btn-sm" onclick="navTo('channels')">微信渠道页 (Channels)</button>
+          <button class="btn-sm" onclick="postAction('/api/accio/reload', '刷新页面')">刷新 Accio 页面</button>
+          <button class="btn-sm btn-warn" onclick="postAction('/api/accio/restart-browser', '重启后台浏览器')">重启后台浏览器</button>
+          <button class="btn-sm btn-danger" onclick="logoutAccio()">退出 Accio 账号</button>
+        </div>
+      </div>
+
+      <!-- Accio Login Card -->
+      <div class="card" id="loginCard">
+        <div class="section-head">
+          <h2>Accio Work 账号登录</h2>
+          <button id="toggleLoginBtn" class="btn-sm" onclick="toggleLoginForm()">收起/展开</button>
+        </div>
+        <div id="loginFormWrap">
+          <div class="alert alert-info">
+            账号密码仅在提交时直接填入后台真实 Chromium 浏览器，<b>服务器不保存明文密码</b>；登录后的 Cookie 会自动持久化，重启不掉线。若使用阿里巴巴国际站 SSO 或需要滑块/邮箱验证，提交后在下方「实时远程画面」中点一下即可。
+          </div>
+          <div id="accioLoginAlert" class="alert hidden"></div>
+          <form id="accioLoginForm" class="form-row">
+            <div>
+              <label for="accioAccount">Accio Work 邮箱 / 账号</label>
+              <input id="accioAccount" type="text" placeholder="name@example.com" required autocomplete="username" />
+            </div>
+            <div>
+              <label for="accioPassword">登录密码</label>
+              <input id="accioPassword" type="password" placeholder="请输入 Accio 密码" required autocomplete="current-password" />
+            </div>
+            <div>
+              <button id="accioLoginBtn" type="submit" class="btn-primary">登录并后台挂机</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <!-- Embedded noVNC Live View -->
+      <div class="card">
+        <div class="section-head">
+          <h2>实时远程画面（人工验证 / 微信扫码配对）</h2>
+          <button id="toggleVncBtn" class="btn-sm" onclick="toggleVnc()">打开实时画面</button>
+        </div>
+        <div id="vncNotice" class="alert alert-warn hidden">
+          当前检测到安全验证、人机校验或需手动操作，请直接在下方实时画面中完成操作；完成后状态会自动切回「在线运行中」。
+        </div>
+        <div id="vncContainer" class="hidden"></div>
+      </div>
+
+      <!-- Screenshot Preview -->
+      <div class="card">
+        <div class="section-head">
+          <h2>后台画面实时快照</h2>
+          <div>
+            <span class="muted" id="shotTime" style="margin-right:10px"></span>
+            <button class="btn-sm" onclick="refreshScreenshot()">立即刷新截图</button>
+          </div>
+        </div>
+        <div class="screenshot-box">
+          <img id="shotImg" alt="后台浏览器截图预览" />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let statusTimer = null;
+    let shotTimer = null;
+    let vncOpen = false;
+    let loginExpanded = true;
+    let loginManuallyToggled = false;
+
+    const STATUS_MAP = {
+      online: { text: "🟢 在线运行中", cls: "badge-online" },
+      logging_in: { text: "🟡 正在登录...", cls: "badge-logging_in" },
+      needs_verification: { text: "🟠 需要人工验证", cls: "badge-needs_verification" },
+      offline: { text: "🔴 未登录 / 离线", cls: "badge-offline" },
+      browser_down: { text: "⚠️ 浏览器异常", cls: "badge-browser_down" },
+    };
+
+    function fmtUptime(sec) {
+      if (!sec || sec <= 0) return "-";
+      const d = Math.floor(sec / 86400);
+      const h = Math.floor((sec % 86400) / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      const parts = [];
+      if (d) parts.push(`${d}天`);
+      if (h || d) parts.push(`${h}小时`);
+      if (m || h || d) parts.push(`${m}分`);
+      parts.push(`${s}秒`);
+      return parts.join(" ");
+    }
+
+    async function api(url, opts = {}) {
+      const res = await fetch(url, { credentials: "same-origin", ...opts });
+      if (res.status === 401 && !url.startsWith("/api/auth/")) {
+        showUnlock();
+        throw new Error("登录已过期，请重新解锁控制台");
+      }
+      return res;
+    }
+
+    function showUnlock() {
+      clearInterval(statusTimer);
+      clearInterval(shotTimer);
+      document.getElementById("dashboardView").classList.add("hidden");
+      document.getElementById("unlockView").classList.remove("hidden");
+    }
+
+    function showDashboard() {
+      document.getElementById("unlockView").classList.add("hidden");
+      document.getElementById("dashboardView").classList.remove("hidden");
+      fetchStatus();
+      refreshScreenshot();
+      clearInterval(statusTimer);
+      clearInterval(shotTimer);
+      statusTimer = setInterval(fetchStatus, 5000);
+      shotTimer = setInterval(() => {
+        if (!vncOpen) refreshScreenshot();
+      }, 15000);
+    }
+
+    async function boot() {
+      try {
+        const res = await fetch("/api/auth/verify", { credentials: "same-origin" });
+        if (res.ok) {
+          showDashboard();
+        } else {
+          showUnlock();
+        }
+      } catch {
+        showUnlock();
+      }
+    }
+
+    document.getElementById("unlockForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errBox = document.getElementById("unlockErr");
+      errBox.classList.add("hidden");
+      const password = document.getElementById("panelPwd").value;
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ password }),
+      });
+      if (res.ok) {
+        document.getElementById("panelPwd").value = "";
+        showDashboard();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        errBox.textContent = data.detail || "密码错误";
+        errBox.classList.remove("hidden");
+      }
+    });
+
+    document.getElementById("panelLogoutBtn").addEventListener("click", async () => {
+      await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+      showUnlock();
+    });
+
+    async function fetchStatus() {
+      try {
+        const res = await api("/api/status");
+        if (!res.ok) return;
+        const d = await res.json();
+        renderStatus(d);
+      } catch {}
+    }
+
+    function renderStatus(d) {
+      const meta = STATUS_MAP[d.status] || { text: d.status, cls: "badge-offline" };
+      const badge = document.getElementById("statusBadge");
+      badge.textContent = meta.text;
+      badge.className = `badge ${meta.cls}`;
+      document.getElementById("statusMessage").textContent = d.message || "";
+
+      document.getElementById("mAccount").textContent = d.account_hint || (d.status === "online" ? "已登录" : "未登录");
+      document.getElementById("mUptime").textContent = fmtUptime(d.uptime_seconds);
+      document.getElementById("mLastCheck").textContent = d.last_check_at || "-";
+      document.getElementById("mMem").textContent = d.browser_mem_mb ? `${d.browser_mem_mb} MB` : "-";
+      document.getElementById("mUrl").textContent = d.current_url || "-";
+      document.getElementById("mWs").textContent =
+        d.last_ws_activity_sec_ago !== null && d.last_ws_activity_sec_ago !== undefined
+          ? `${d.last_ws_activity_sec_ago} 秒前有通信`
+          : "暂无记录";
+
+      if (!loginManuallyToggled) {
+        setLoginExpanded(d.status !== "online");
+      }
+
+      const vncNotice = document.getElementById("vncNotice");
+      if (d.status === "needs_verification") {
+        vncNotice.classList.remove("hidden");
+        if (!vncOpen) setVncOpen(true);
+      } else {
+        vncNotice.classList.add("hidden");
+      }
+    }
+
+    function setLoginExpanded(open) {
+      loginExpanded = open;
+      document.getElementById("loginFormWrap").classList.toggle("hidden", !open);
+    }
+
+    function toggleLoginForm() {
+      loginManuallyToggled = true;
+      setLoginExpanded(!loginExpanded);
+    }
+
+    function setVncOpen(open) {
+      vncOpen = open;
+      const box = document.getElementById("vncContainer");
+      const btn = document.getElementById("toggleVncBtn");
+      if (open) {
+        box.classList.remove("hidden");
+        if (!box.querySelector("iframe")) {
+          const iframe = document.createElement("iframe");
+          iframe.className = "vnc-frame";
+          iframe.src = "/vnc/vnc.html?path=vnc/websockify&autoconnect=true&resize=scale&reconnect=true";
+          box.appendChild(iframe);
+        }
+        btn.textContent = "关闭实时画面";
+      } else {
+        box.classList.add("hidden");
+        box.innerHTML = "";
+        btn.textContent = "打开实时画面";
+      }
+    }
+
+    function toggleVnc() {
+      setVncOpen(!vncOpen);
+    }
+
+    function refreshScreenshot() {
+      const img = document.getElementById("shotImg");
+      img.src = `/api/screenshot?t=${Date.now()}`;
+      document.getElementById("shotTime").textContent = `更新于 ${new Date().toLocaleTimeString()}`;
+    }
+
+    document.getElementById("accioLoginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("accioLoginBtn");
+      const alertBox = document.getElementById("accioLoginAlert");
+      alertBox.className = "alert alert-info";
+      alertBox.textContent = "正在后台驱动 Chromium 登录 Accio Work，请稍候（约 5~20 秒）...";
+      alertBox.classList.remove("hidden");
+      btn.disabled = true;
+
+      const account = document.getElementById("accioAccount").value;
+      const password = document.getElementById("accioPassword").value;
+
+      try {
+        const res = await api("/api/accio/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ account, password }),
+        });
+        document.getElementById("accioPassword").value = "";
+        const data = await res.json();
+        if (!res.ok) {
+          alertBox.className = "alert alert-err";
+          alertBox.textContent = data.detail || "登录请求失败";
+        } else {
+          renderStatus(data);
+          refreshScreenshot();
+          if (data.status === "online") {
+            alertBox.className = "alert alert-info";
+            alertBox.textContent = "登录成功，后台已进入 24 小时挂机状态！";
+            loginManuallyToggled = false;
+            setLoginExpanded(false);
+          } else if (data.status === "needs_verification") {
+            alertBox.className = "alert alert-warn";
+            alertBox.textContent = data.message;
+          } else {
+            alertBox.className = "alert alert-err";
+            alertBox.textContent = data.message || "未完成登录，请检查账号密码或打开实时画面查看";
+          }
+        }
+      } catch (err) {
+        alertBox.className = "alert alert-err";
+        alertBox.textContent = err.message || "网络请求异常";
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    async function navTo(target) {
+      await postAction("/api/accio/navigate", target === "channels" ? "跳转微信渠道页" : "跳转首页", { target });
+    }
+
+    async function logoutAccio() {
+      if (!confirm("确认退出当前后台挂机的 Accio Work 账号并清除 Cookie 吗？")) return;
+      await postAction("/api/accio/logout", "退出 Accio 账号");
+      loginManuallyToggled = false;
+    }
+
+    async function postAction(url, label, body = null) {
+      try {
+        const opts = { method: "POST" };
+        if (body) {
+          opts.headers = { "Content-Type": "application/json" };
+          opts.body = JSON.stringify(body);
+        }
+        const res = await api(url, opts);
+        const data = await res.json();
+        if (!res.ok) {
+          alert(`${label}失败: ${data.detail || res.status}`);
+          return;
+        }
+        renderStatus(data);
+        refreshScreenshot();
+      } catch (e) {
+        alert(`${label}异常: ${e.message}`);
+      }
+    }
+
+    boot();
+  </script>
+</body>
+</html>
